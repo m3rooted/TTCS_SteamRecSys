@@ -1,0 +1,9 @@
+# The source catalog is ~400 MB; obtain it with `python main.py download-data`.
+data/raw/*
+!data/raw/.gitkeep
+
+# Local runtime and package cache.
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]

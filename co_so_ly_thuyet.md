@@ -1,5 +1,7 @@
 # Cơ sở lý thuyết hệ khuyến nghị game
 
+> Tài liệu lưu lại phần lý thuyết của phiên bản Steam-200k. Phương pháp hiện tại được trình bày trong [LY_THUYET.md](LY_THUYET.md).
+
 ## 1. Hệ khuyến nghị
 
 Hệ khuyến nghị là hệ thống dự đoán những sản phẩm hoặc nội dung mà người dùng có khả năng quan tâm. Với Steam, sản phẩm được khuyến nghị là game và mục tiêu chính là sắp xếp các game phù hợp lên đầu danh sách.
