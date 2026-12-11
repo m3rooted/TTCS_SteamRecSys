@@ -24,17 +24,24 @@ NON_GAME_GENRES = {
 
 
 def title_key(name):
+    """Chuẩn hóa Unicode, chữ hoa thường và khoảng trắng để so sánh tên game."""
     return " ".join(normalize("NFKC", name).casefold().split())
 
 
 def split_labels(value):
+    """Tách chuỗi thể loại hoặc tag thành danh sách nhãn viết thường và bỏ nhãn rỗng."""
     parts = value.casefold().replace(";", ",").split(",")
     cleaned = [part.strip(" []\"'") for part in parts]
     return [label for label in cleaned if label]
 
 
 def load_games(path):
-    """Sửa header của snapshot và kiểm tra đủ cột trên từng bản ghi."""
+    """Đọc CSV Steam và trả về bảng game đã làm sạch.
+
+    Sửa lỗi tiêu đề DiscountDLC count và kiểm tra các cột cần thiết.
+    Lọc bản ghi không hợp lệ, trùng AppID hoặc thuộc nhóm ngoài game.
+    Chuyển giá và số lượt đánh giá tích cực sang kiểu số.
+    """
     csv.field_size_limit(max(csv.field_size_limit(), 1_000_000))
     with open(path, encoding="utf-8-sig", newline="") as file:
         rows = csv.reader(file, strict=True)
@@ -82,19 +89,29 @@ def load_games(path):
 
 
 def label_matrix(values):
-    """Biến các nhãn phân cách bằng dấu phẩy thành ma trận 0/1."""
+    """Tạo ma trận thưa 0/1 cho biết mỗi game có những nhãn nào."""
     labels = [split_labels(value) for value in values]
     return MultiLabelBinarizer(sparse_output=True).fit_transform(labels).tocsr()
 
 
 def jaccard(matrix, postings, sizes, query_index):
+    """So sánh game mẫu với mọi game bằng tỷ lệ số nhãn chung trên tổng số nhãn phân biệt.
+
+    Điểm bằng 0 khi cả hai tập nhãn đều rỗng.
+    """
     intersection = (matrix[query_index] @ postings).toarray().ravel()
     union = sizes[query_index] + sizes - intersection
     return np.divide(intersection, union, out=np.zeros(len(sizes)), where=union > 0)
 
 
 class Recommender:
+    """Tính điểm và xếp hạng các game tương tự một game mẫu trên Steam."""
+
     def __init__(self, games, use_tags=True):
+        """Chuẩn bị tên chuẩn hóa, ma trận thể loại, vector TF-IDF và điểm phổ biến.
+
+        Đặt use_tags=False để bỏ tag khỏi vector TF-IDF khi thực nghiệm.
+        """
         self.games = games
         self.titles = games["name"].map(title_key).to_numpy()
         self.genres = label_matrix(games["genres"])
@@ -116,12 +133,14 @@ class Recommender:
             self.features = csr_matrix((len(games), 0), dtype=np.float32)
         self.feature_postings = self.features.T.tocsr()
 
+        # Lấy log số lượt đánh giá tích cực rồi chuẩn hóa theo giá trị lớn nhất.
         positive = games["positive"].to_numpy(dtype=float)
         positive = np.where(np.isfinite(positive), positive, 0)
         popularity = np.log1p(positive.clip(min=0))
         self.popularity = popularity / (popularity.max() or 1)
 
     def find_game(self, query):
+        """Tìm vị trí game theo AppID, tên khớp chính xác hoặc một phần tên khớp duy nhất."""
         query = title_key(query)
         if not query:
             raise ValueError("Hãy nhập tên hoặc AppID của game mẫu.")
@@ -140,10 +159,14 @@ class Recommender:
         raise ValueError(f"Không tìm thấy game {query!r}. Hãy nhập tên đầy đủ hoặc AppID.")
 
     def candidates(self, query_index):
+        """Trả về mảng đánh dấu các game có tên chuẩn hóa khác tên game mẫu."""
         return self.titles != self.titles[query_index]
 
     def rank(self, scores, candidates, top_k):
-        """Giữ ứng viên có điểm dương và chỉ lấy một bản ghi cho mỗi tên."""
+        """Lấy tối đa top_k ứng viên có điểm dương theo thứ tự điểm giảm dần.
+
+        Chỉ giữ một bản ghi cho mỗi tên chuẩn hóa và giữ thứ tự CSV khi bằng điểm.
+        """
         indices = np.flatnonzero(candidates & (scores > 0))
         order = np.argsort(-scores[indices], kind="stable")
         ranked, seen = [], set()
@@ -157,6 +180,12 @@ class Recommender:
         return np.asarray(ranked, dtype=int)
 
     def scores(self, query_index):
+        """Trả về điểm của cả bốn mô hình cho một game mẫu.
+
+        basic dùng Jaccard theo thể loại, content dùng cosine giữa các vector TF-IDF.
+        popularity dùng số lượt đánh giá tích cực. advanced kết hợp 85% điểm nội dung
+        và 15% điểm phổ biến.
+        """
         basic = jaccard(self.genres, self.genre_postings, self.genre_counts, query_index)
         content = (self.features[query_index] @ self.feature_postings).toarray().ravel()
         return {
@@ -167,6 +196,7 @@ class Recommender:
         }
 
     def recommend(self, game, model="advanced", top_k=10):
+        """Tìm game mẫu theo tên hoặc AppID rồi trả về tối đa top_k gợi ý kèm điểm."""
         if top_k < 1:
             raise ValueError("top-k phải lớn hơn 0.")
         query = self.find_game(game)
