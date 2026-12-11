@@ -20,6 +20,8 @@ Nếu `.venv` đã có đủ thư viện, chạy các lệnh dưới đây bằn
 ```powershell
 python main.py recommend --game "Portal 2" --top-k 10
 python main.py recommend --game 620 --model content --top-k 10
+python main.py recommend --game "Portal 2" --model basic --top-k 10
+python main.py recommend --game "Portal 2" --model popularity --top-k 10
 ```
 
 ## Các mô hình
