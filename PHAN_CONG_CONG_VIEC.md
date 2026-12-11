@@ -6,7 +6,7 @@ Hệ thống gợi ý game tương tự từ catalog Steam của FronkonGames. �
 
 | STT | Hạng mục công việc | Trạng thái | Người phụ trách |
 | --- | --- | --- | --- |
-| 1 | Thu thập catalog Steam Games Dataset của FronkonGames và xác định các cột cần dùng | Hoàn thành | Nguyễn Dương Quang |
+| 1 | Thu thập catalog Steam Games Dataset của FronkonGames và xác định các cột cần dùng | Hoàn thành | Lương Đức Khải An |
 | 2 | Đọc và kiểm tra CSV, xử lý lỗi tiêu đề, chuẩn hóa metadata và lọc các mục ngoài game nhận diện được | Hoàn thành | Nguyễn Dương Quang |
 | 3 | Xây dựng hai mô hình cơ bản gồm xếp hạng theo độ phổ biến và Jaccard theo thể loại | Hoàn thành | Nguyễn Dương Quang |
 | 4 | Xây dựng mô hình gợi ý theo nội dung bằng TF-IDF và cosine, sau đó kết hợp với độ phổ biến thành mô hình nâng cao | Hoàn thành | Nguyễn Dương Quang |
