@@ -15,4 +15,4 @@ Hệ thống gợi ý game tương tự từ catalog Steam của FronkonGames. �
 | 7 | Chạy thực nghiệm 500 truy vấn và so sánh bốn mô hình bằng Precision@10, NDCG@10 và Coverage@10 | Hoàn thành | Lương Đức Khải An |
 | 8 | Tổng hợp bảng số liệu, vẽ biểu đồ và hoàn thiện báo cáo | Đang thực hiện | Lương Đức Khải An và Nguyễn Dương Quang |
 
-Đã có [bảng số liệu thực nghiệm](reports/metadata_experiment.csv), [tài liệu lý thuyết](LY_THUYET.md) và [hướng dẫn chạy](README.md). Hạng mục cuối còn phần biểu đồ và báo cáo tổng hợp.
+Đã có [bảng số liệu thực nghiệm](reports/metadata_experiment.csv), [tài liệu lý thuyết](co_so_ly_thuyet.md) và [hướng dẫn chạy](README.md). Hạng mục cuối còn phần biểu đồ và báo cáo tổng hợp.

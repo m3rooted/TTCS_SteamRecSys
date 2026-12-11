@@ -1,186 +1,130 @@
-# Cơ sở lý thuyết hệ khuyến nghị game
+# Cơ sở lý thuyết hệ khuyến nghị trò chơi Steam
 
-> Tài liệu lưu lại phần lý thuyết của phiên bản Steam-200k. Phương pháp hiện tại được trình bày trong [LY_THUYET.md](LY_THUYET.md).
+## 1. Bài toán khuyến nghị
 
-## 1. Hệ khuyến nghị
+Hệ khuyến nghị chọn và sắp xếp các mục để người dùng dễ tìm được nội dung phù hợp. Lọc theo nội dung dựa vào đặc trưng của các mục, còn lọc cộng tác khai thác mẫu tương tác giữa người dùng và các mục. Một hệ khuyến nghị lai kết hợp nhiều tín hiệu hoặc phương pháp để tính điểm. [Tổng quan các hướng khuyến nghị của Google](https://developers.google.com/machine-learning/recommendation/overview/candidate-generation) · [Burke, 2002](https://link.springer.com/article/10.1023/A:1021240730564)
 
-Hệ khuyến nghị là hệ thống dự đoán những sản phẩm hoặc nội dung mà người dùng có khả năng quan tâm. Với Steam, sản phẩm được khuyến nghị là game và mục tiêu chính là sắp xếp các game phù hợp lên đầu danh sách.
+Đề tài giải bài toán **xếp hạng Top-K theo một game mẫu (item-to-item)**. Gọi $I$ là catalog sau khi lọc, $q$ là game mẫu được chọn bằng tên hoặc AppID và $i$ là một game ứng viên. Mỗi mô hình tính điểm $s(q,i)$ rồi trả về tối đa $K$ game theo điểm giảm dần. Chương trình bỏ các bản ghi trùng tên chuẩn hóa với $q$, chỉ giữ ứng viên có điểm dương và lấy một bản ghi cho mỗi tên. Khi bằng điểm, bản ghi đứng trước trong CSV được ưu tiên.
 
-Có hai dạng bài toán phổ biến:
+Game mẫu cung cấp ngữ cảnh cho truy vấn hiện tại. Chương trình hoạt động mà không cần tài khoản, hồ sơ hay lịch sử mua và chơi của từng người.
 
-- **Dự đoán đánh giá:** dự đoán điểm số người dùng dành cho một game.
-- **Khuyến nghị xếp hạng:** sắp xếp các game theo mức độ phù hợp.
+## 2. Dữ liệu và biểu diễn
 
-Đề tài này tập trung vào khuyến nghị xếp hạng vì hệ thống thực tế thường cần trả về một danh sách `Top-K`, thay vì dự đoán chính xác số giờ chơi.
+Dự án sử dụng **Steam Games Dataset** của FronkonGames. Mỗi bản ghi mô tả một ứng dụng trên Steam. Chương trình kiểm tra cấu trúc CSV, lọc các mục ngoài game có thể nhận diện và dùng AppID để phân biệt bản ghi. Khi xếp hạng và tính độ phủ, tên được chuẩn hóa Unicode, chữ hoa thường và khoảng trắng để nhận diện các bản ghi trùng tên. [Bộ dữ liệu trên Kaggle](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset) · [Hồ sơ bộ dữ liệu do FronkonGames công bố](https://huggingface.co/datasets/FronkonGames/steam-games-dataset)
 
-## 2. Phản hồi tường minh và phản hồi ẩn
+| Trường | Vai trò |
+| --- | --- |
+| `AppID`, tên | Tra cứu game mẫu. Tên cũng là đầu vào cho mô hình nội dung |
+| Mô tả, thể loại, danh mục | Đặc trưng văn bản. Thể loại còn được dùng riêng trong mô hình Jaccard |
+| `Tags` | Đặc trưng nội dung khi gợi ý. Trong thực nghiệm, giữ riêng để chấm mức độ liên quan |
+| `Positive` | Số đánh giá tích cực tổng hợp theo game, dùng để tính độ phổ biến |
+| Giá | Thông tin hiển thị trong kết quả |
 
-Phản hồi của người dùng có thể là:
+`Positive` là thống kê theo game. Tag trên Steam có thể do nhà phát triển, người chơi hoặc kiểm duyệt viên Steam gắn. Hai tín hiệu này phản ánh thông tin ở cấp game. [Tài liệu Steamworks về tag](https://partner.steamgames.com/doc/store/tags)
 
-- **Tường minh:** điểm sao, lượt thích hoặc đánh giá trực tiếp.
-- **Ẩn:** hành vi mua, chơi hoặc thời gian chơi.
+## 3. Các phương pháp xếp hạng
 
-Dữ liệu Steam-200k chủ yếu cung cấp phản hồi ẩn. Việc người dùng mua hoặc chơi một game được xem là tín hiệu tích cực. Việc không thấy người dùng chơi một game không chắc chắn có nghĩa là họ không thích game đó; họ có thể chưa biết hoặc chưa từng được giới thiệu.
+### 3.1. Độ phổ biến
 
-Do đó, bài toán được mô hình hóa như sau:
-
-- Tập người dùng: $U$.
-- Tập game: $I$.
-- Tập tương tác quan sát được: $R^+ \subseteq U \times I$.
-- Với mỗi người dùng, mô hình cần xếp hạng các game chưa từng tương tác.
-
-Thời gian chơi có thể được dùng làm độ mạnh của tương tác. Trong dự án, giá trị này được biến đổi theo công thức:
+Mô hình `popularity` là đường cơ sở. Gọi $c_i$ là số đánh giá tích cực của game $i$. Chương trình dùng 0 cho giá trị thiếu, không hợp lệ hoặc âm. Điểm phổ biến là
 
 $$
-s(u,i) = 1 + \log(1 + \text{hours}(u,i))
+a_i = \ln(1+c_i), \qquad
+s_{\mathrm{pop}}(i) =
+\begin{cases}
+\dfrac{a_i}{\max_{j\in I} a_j}, & \text{khi } \max_{j\in I} a_j > 0,\\
+0, & \text{ngược lại}.
+\end{cases}
 $$
 
-Phép biến đổi log giúp giảm ảnh hưởng của một số giá trị thời gian chơi quá lớn.
+Phép log và chuẩn hóa đưa điểm về thang từ 0 đến 1 để kết hợp với điểm nội dung. Thứ tự theo độ phổ biến vẫn đi theo số đánh giá tích cực. Điểm của một ứng viên không thay đổi theo game mẫu.
 
-## 3. Lọc dữ liệu bằng k-core
+### 3.2. Jaccard theo thể loại
 
-K-core là kỹ thuật loại bỏ những người dùng hoặc game có quá ít tương tác. Quy trình lặp lại hai bước:
-
-1. Giữ người dùng có ít nhất một số lượng tương tác tối thiểu.
-2. Giữ game có ít nhất một số lượng người dùng tối thiểu.
-
-Các bước được lặp lại đến khi dữ liệu ổn định. Cách này làm giảm dữ liệu quá thưa và giúp mỗi người dùng có đủ tương tác để chia thành tập huấn luyện, validation và test.
-
-## 4. Các mô hình khuyến nghị
-
-### 4.1. Popularity
-
-Popularity xếp hạng game theo số lượng người dùng đã tương tác với game đó. Đây là mô hình nền, không cá nhân hóa.
-
-Điểm của game $i$ có thể viết là:
+Mô hình `basic` biểu diễn mỗi game bằng một tập thể loại. Gọi $G_q$ và $G_i$ là tập thể loại của game mẫu và ứng viên. Độ tương đồng bằng số thể loại chung chia cho số thể loại phân biệt trong cả hai tập. [Định nghĩa hệ số Jaccard trong tài liệu SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.distance.jaccard.html)
 
 $$
-score(i) = \log(1 + count(i))
+s_{\mathrm{basic}}(q,i) = J(G_q,G_i) = \dfrac{|G_q\cap G_i|}{|G_q\cup G_i|}.
 $$
 
-Ưu điểm của mô hình là đơn giản, nhanh và có thể dùng khi chưa có nhiều thông tin về người dùng. Nhược điểm là mọi người dùng nhận gần như cùng một danh sách.
+Ví dụ, game mẫu có `Action, Adventure` và ứng viên có `Adventure, Indie` thì điểm Jaccard bằng $1/3$. Khi cả hai tập rỗng, dự án quy ước điểm bằng 0.
 
-### 4.2. Item-kNN
+### 3.3. TF-IDF và độ tương đồng cosine
 
-Item-kNN là phương pháp lọc cộng tác dựa trên sự tương tự giữa các game. Hai game được xem là tương tự nếu có nhiều người dùng cùng tương tác với cả hai game.
+Mô hình `content` ghép tên, mô tả, thể loại, danh mục và tag thành một văn bản cho mỗi game. Bộ vector hóa làm việc với từ đơn và giữ tối đa 50.000 đặc trưng. TF-IDF gán trọng số cao hơn cho từ xuất hiện nhiều trong một game và ít xuất hiện trong catalog. [Tài liệu scikit-learn về TF-IDF](https://scikit-learn.org/stable/modules/feature_extraction.html#tfidf-term-weighting)
 
-Độ tương tự cosine giữa hai game $i$ và $j$ là:
-
-$$
-sim(i,j) = \frac{v_i \cdot v_j}{\lVert v_i \rVert \lVert v_j \rVert}
-$$
-
-Trong đó $v_i$ là vector người dùng đã tương tác với game $i$. Điểm của game ứng viên được tính từ các game người dùng đã tương tác và độ tương tự của chúng với game ứng viên:
+Gọi $N$ là số bản ghi sau lọc, $\mathrm{tf}(t,i)$ là số lần từ $t$ xuất hiện trong văn bản của game $i$ và $\mathrm{df}(t)$ là số bản ghi chứa từ đó. Công thức khớp với thiết lập TF-IDF mặc định mà dự án dùng trong scikit-learn.
 
 $$
-score(u,j) = \sum_{i \in I_u} sim(i,j)
+\mathrm{idf}(t) = \ln\left(\dfrac{1+N}{1+\mathrm{df}(t)}\right)+1, \qquad
+w_{t,i} = \mathrm{tf}(t,i)\,\mathrm{idf}(t).
 $$
 
-Item-kNN dễ giải thích vì có thể nói game được đề xuất dựa trên những game tương tự mà người dùng đã chơi. Tuy nhiên, mô hình bị ảnh hưởng bởi dữ liệu thưa và thường khó xử lý game mới.
-
-### 4.3. BPR-MF
-
-BPR-MF kết hợp Bayesian Personalized Ranking và Matrix Factorization. Mỗi người dùng và mỗi game được biểu diễn bằng một vector ẩn:
+Với hai vector TF-IDF $\mathbf{v}_q$ và $\mathbf{v}_i$, điểm nội dung được tính bằng cosine.
 
 $$
-p(u,i) = q_i^T x_u + b_i
+s_{\mathrm{content}}(q,i) =
+\dfrac{\mathbf{v}_q\cdot\mathbf{v}_i}{\lVert\mathbf{v}_q\rVert_2\,\lVert\mathbf{v}_i\rVert_2}.
 $$
 
-Trong đó:
+Chương trình chuẩn hóa L2 các vector khác 0 khi tạo TF-IDF, nên tích vô hướng giữa hai vector đã chuẩn hóa cho ra điểm cosine. Nếu một vector bằng 0, mã hiện tại cho điểm 0.
 
-- $x_u$ là vector của người dùng $u$.
-- $q_i$ là vector của game $i$.
-- $b_i$ là độ lệch của game.
+### 3.4. Mô hình lai theo trọng số
 
-BPR không học điểm tuyệt đối. Với một bộ ba $(u, i, j)$, trong đó $i$ là game dương tính và $j$ là game âm tính, mô hình học để:
+Mô hình nâng cao `advanced` kết hợp độ tương đồng nội dung và độ phổ biến bằng tổng có trọng số. Cách tính ưu tiên đặc trưng của game mẫu và cộng thêm một phần điểm theo số đánh giá tích cực của ứng viên. [Burke, 2002, về hệ khuyến nghị lai](https://link.springer.com/article/10.1023/A:1021240730564)
 
 $$
-p(u,i) > p(u,j)
+s_{\mathrm{advanced}}(q,i) =
+0.85\,s_{\mathrm{content}}(q,i)+0.15\,s_{\mathrm{pop}}(i).
 $$
 
-Hàm mục tiêu thường được viết:
+Hai hệ số 0,85 và 0,15 là giá trị đặt trước trong mã. Bảng thực nghiệm hiện tại so sánh cấu hình này với ba phương pháp còn lại.
+
+## 4. Thiết kế thực nghiệm
+
+Trong thực nghiệm, dự án giữ riêng cột `Tags` để tạo **nhãn liên quan thay thế**. TF-IDF được xây dựng trên toàn bộ catalog sau lọc từ tên, mô tả, thể loại và danh mục. Với tập tag $T_q$ của game mẫu và tập tag $T_i$ của ứng viên, độ liên quan dùng để chấm là $g(q,i)=J(T_q,T_i)$. Mục thiếu tag có độ liên quan bằng 0.
+
+Báo cáo dùng $K=10$ và seed 42. Chương trình xáo trộn các AppID có tag, lấy tối đa 500 truy vấn hợp lệ và chỉ lấy một truy vấn cho mỗi tên chuẩn hóa. Một truy vấn hợp lệ có ít nhất một ứng viên khác tên với game mẫu và có tag chung. Cả bốn phương pháp được chấm trên cùng truy vấn và tập ứng viên. [Mã thực nghiệm](experiment.py)
+
+### 4.1. Precision@K
+
+Gọi $L_K(q)=(i_1,\ldots,i_m)$ là danh sách của mô hình với $m\le K$. Một kết quả được tính là liên quan khi có ít nhất một tag chung. Vị trí chưa được lấp làm giảm Precision vì mẫu số luôn là $K$.
 
 $$
-L = -\sum_{(u,i,j)} \log \sigma\left(p(u,i) - p(u,j)\right) + \lambda \lVert \Theta \rVert^2
+\mathrm{Precision@}K(q)=
+\dfrac{1}{K}\sum_{r=1}^{m}\mathbf{1}\{g(q,i_r)>0\}.
 $$
 
-Trong đó $\sigma$ là hàm sigmoid, còn $\lambda$ là hệ số điều chuẩn. BPR-MF có khả năng cá nhân hóa tốt hơn Popularity, nhưng cần lựa chọn siêu tham số và thời gian huấn luyện.
+### 4.2. NDCG@K
 
-## 5. Chia dữ liệu và lấy mẫu âm
-
-Với mỗi người dùng, một số tương tác được giữ lại làm validation và test; các tương tác còn lại dùng để huấn luyện. Cách chia `leave-two-out` phù hợp khi cần đánh giá khả năng xếp hạng một game chưa thấy trong quá trình huấn luyện.
-
-Trong phản hồi ẩn, số lượng game không tương tác thường rất lớn. Vì vậy, khi đánh giá có thể lấy một game dương tính cùng một số game âm tính chưa tương tác. Dự án sử dụng 100 game âm tính cho mỗi game dương tính.
-
-Kết quả trên tập mẫu âm phản ánh khả năng xếp hạng trong tập ứng viên đó, không hoàn toàn tương đương với việc xếp hạng trên toàn bộ kho game.
-
-## 6. Các chỉ số đánh giá
-
-### Recall@K
-
-Recall@K đo tỷ lệ người dùng có game đúng xuất hiện trong $K$ vị trí đầu:
+NDCG ưu tiên kết quả có độ liên quan cao xuất hiện ở đầu danh sách. Dự án dùng độ Jaccard làm độ liên quan phân cấp và chiết khấu điểm theo vị trí. [Järvelin và Kekäläinen, 2002](https://researchportal.tuni.fi/en/publications/cumulated-gain-based-evaluation-of-ir-techniques/)
 
 $$
-Recall@K = \frac{\text{số người dùng có game đúng trong Top-K}}{\text{tổng số người dùng đánh giá}}
+\mathrm{DCG@}K(q)=\sum_{r=1}^{m}\dfrac{g(q,i_r)}{\log_2(r+1)}, \qquad
+\mathrm{NDCG@}K(q)=\dfrac{\mathrm{DCG@}K(q)}{\mathrm{IDCG@}K(q)}.
 $$
 
-Recall@K càng cao thì mô hình càng thường xuyên đưa được game mục tiêu vào danh sách đề xuất.
+$\mathrm{IDCG@}K$ tính từ danh sách lý tưởng, xếp ứng viên theo $g(q,i)$ giảm dần và giữ tối đa một bản ghi cho mỗi tên. Truy vấn có IDCG bằng 0 được bỏ qua. Precision và NDCG trong báo cáo là trung bình của các truy vấn hợp lệ.
 
-### Precision@K
+### 4.3. Coverage@K
 
-Precision@K đo tỷ lệ vị trí trong Top-K chứa kết quả đúng. Với một game mục tiêu cho mỗi người dùng:
-
-$$
-Precision@K = \frac{\text{số kết quả đúng}}{K \times \text{số người dùng}}
-$$
-
-### NDCG@K
-
-NDCG chú trọng vị trí của kết quả đúng. Game đúng ở vị trí càng cao thì điểm càng lớn:
+Độ phủ là tỷ lệ số tên khác nhau từng được gợi ý trong tất cả truy vấn trên tổng số tên đã chuẩn hóa trong catalog sau lọc. Gọi $H$ là tập tên của catalog và $H_K(q)$ là tập tên xuất hiện trong danh sách của truy vấn $q$.
 
 $$
-DCG@K = \frac{1}{\log_2(rank + 1)}
+\mathrm{Coverage@}K=\dfrac{\left|\bigcup_{q\in Q}H_K(q)\right|}{|H|},
 $$
 
-Sau đó, DCG được chuẩn hóa theo điểm lý tưởng để thu được NDCG. Chỉ số nằm trong khoảng từ 0 đến 1; càng gần 1 càng tốt.
+trong đó $Q$ là tập truy vấn hợp lệ. Độ phủ phụ thuộc vào tập truy vấn và giá trị $K$.
 
-### Coverage
+## 5. Diễn giải kết quả và giới hạn
 
-Coverage là tỷ lệ số game khác nhau từng xuất hiện trong các danh sách đề xuất trên tổng số game trong catalog:
+| Mô hình | Precision@10 | NDCG@10 | Coverage@10 |
+| --- | ---: | ---: | ---: |
+| Độ phổ biến | 0,8464 | 0,1430 | 0,00009 |
+| Jaccard theo thể loại | 0,7390 | 0,2566 | 0,01446 |
+| TF-IDF và cosine | 0,7400 | 0,2907 | **0,03680** |
+| Lai theo trọng số | **0,9014** | **0,3269** | 0,02804 |
 
-$$
-Coverage = \frac{\text{số game được đề xuất ít nhất một lần}}{\text{tổng số game}}
-$$
+Trên 500 truy vấn, mô hình lai có Precision@10 và NDCG@10 cao nhất. TF-IDF và cosine có Coverage@10 cao nhất. Các con số lấy từ báo cáo thực nghiệm có lưu SHA-256 của tệp CSV đầu vào. [Bảng kết quả gốc](reports/metadata_experiment.csv)
 
-Coverage cao cho thấy mô hình ít tập trung vào một nhóm game phổ biến, nhưng chưa chắc đồng nghĩa với độ chính xác cao hơn.
-
-### Novelty
-
-Novelty đo mức độ ít phổ biến của các game được đề xuất. Các game ít phổ biến thường có độ mới cao hơn đối với người dùng. Chỉ số này nên được xem cùng Recall và NDCG để cân bằng giữa độ chính xác và sự đa dạng.
-
-## 7. Quy trình thực nghiệm
-
-Quy trình tổng quát của đề tài gồm:
-
-1. Đọc và làm sạch dữ liệu Steam-200k.
-2. Gộp các dòng mua và chơi thành cặp người dùng-game.
-3. Lọc dữ liệu bằng k-core.
-4. Chia dữ liệu thành train, validation và test.
-5. Huấn luyện Popularity, Item-kNN và BPR-MF.
-6. Chọn siêu tham số trên validation.
-7. Đánh giá cuối cùng trên test bằng các chỉ số xếp hạng.
-8. So sánh chất lượng, độ bao phủ và độ mới của các mô hình.
-
-## 8. Hạn chế lý thuyết và thực nghiệm
-
-- Dữ liệu không có đánh giá sao nên không đo được mức độ yêu thích trực tiếp.
-- Không có timestamp nên chưa đánh giá được sự thay đổi sở thích theo thời gian.
-- Không có mô tả, thể loại hoặc thông tin nội dung của game nên chưa xử lý tốt cold-start cho game mới.
-- Phản hồi ẩn có thể chứa nhiều nhiễu: mua nhưng không chơi hoặc chơi rất ít.
-- Đánh giá bằng mẫu âm có thể khác với xếp hạng trên toàn bộ catalog.
-
-Vì vậy, các chỉ số cần được diễn giải trong đúng giao thức thực nghiệm, đồng thời nên xem xét cả độ chính xác, độ bao phủ và độ mới thay vì chỉ dựa vào một chỉ số duy nhất.
-
-## 9. Kết luận
-
-Hệ khuyến nghị game trong đề tài là một bài toán lọc cộng tác với phản hồi ẩn. Popularity cung cấp đường cơ sở, Item-kNN khai thác sự tương tự giữa các game, còn BPR-MF học biểu diễn ẩn để tối ưu trực tiếp thứ tự ưu tiên. Việc dùng các chỉ số ranking như Recall@K và NDCG@K phù hợp với mục tiêu tạo danh sách Top-K cho người dùng Steam.
+Các chỉ số phản ánh mức độ khớp tag trên catalog. Thể loại và mô tả vẫn có thể chứa thông tin tương quan với tag. Tag thiếu hoặc quá chung làm thay đổi cách chấm. Để đánh giá mức độ hài lòng khi sử dụng thực tế, cần một nguồn phản hồi người chơi riêng.

@@ -43,7 +43,7 @@ Lệnh gợi ý tự tạo vector TF-IDF từ CSV. Với catalog đầy đủ, b
 python main.py experiment --top-k 10 --queries 500 --seed 42
 ```
 
-Thực nghiệm giữ riêng `Tags` để chấm độ liên quan giữa các game và bỏ cột này khi tạo đặc trưng. Kết quả gồm Precision@K, NDCG@K và độ phủ catalog. Các chỉ số phản ánh độ khớp tag. [Bảng kết quả](reports/metadata_experiment.csv) · [Phương pháp và công thức](LY_THUYET.md)
+Thực nghiệm giữ riêng `Tags` để chấm độ liên quan giữa các game và bỏ cột này khi tạo đặc trưng. Kết quả gồm Precision@K, NDCG@K và độ phủ catalog. Các chỉ số phản ánh độ khớp tag. [Bảng kết quả](reports/metadata_experiment.csv) · [Phương pháp và công thức](co_so_ly_thuyet.md)
 
 Lệnh trên lưu báo cáo kèm SHA-256 của CSV đầu vào. Với thiết lập khác, thêm `--output reports/thu-nghiem.csv` để lưu riêng.
 
